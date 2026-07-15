@@ -1,0 +1,1435 @@
+<!DOCTYPE html>
+<html lang="pt-pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>KSM CHAT</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0/css/all.min.css">
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.22.1/firebase-database-compat.js"></script>
+
+    <style>
+        /* Paleta KSM Oficial */
+        :root { 
+            --theme-blue: #0088ff; 
+            --theme-glow: #00c3ff;
+            --theme-dark-blue: #000a1a;
+            --neon-red: #ff003c; 
+            --bg-dark: #000000; 
+            --hybrid-accent: #a334fa;
+        }
+
+        * { -webkit-tap-highlight-color: transparent; box-sizing: border-box; font-family: 'Courier New', monospace; }
+        html, body { height: 100%; width: 100%; margin: 0; overflow: hidden; background: var(--bg-dark); overscroll-behavior: none; }
+        
+        #main-ui {
+            display: flex; flex-direction: column; height: 100%; width: 100%;
+            background: radial-gradient(circle at center, var(--theme-dark-blue) 0%, #000000 80%);
+            position: absolute; inset: 0;
+        }
+
+        header { flex: none; height: 65px; z-index: 50; background: rgba(0,0,0,0.8); border-bottom: 1px solid rgba(0, 136, 255, 0.2); backdrop-filter: blur(10px); }
+        
+        #vault-core {
+            flex: 1 1 auto; overflow-y: auto; overflow-x: hidden;
+            padding: 1rem; display: flex; flex-direction: column; gap: 12px;
+            background: transparent; scroll-behavior: smooth;
+        }
+
+        .chat-footer {
+            flex: none; width: 100%; background: #000000;
+            border-top: 1px solid rgba(0, 136, 255, 0.2); padding: 8px 10px;
+            padding-bottom: max(8px, env(safe-area-inset-bottom)); z-index: 100;
+        }
+
+        /* Bolhas de Mensagem */
+        .msg-bubble {
+            max-width: 85%; padding: 10px 12px; border-radius: 6px;
+            font-size: 14px; line-height: 1.5; position: relative;
+            animation: fadeIn 0.3s ease; word-break: break-word; 
+            border: 1px solid rgba(255,255,255,0.05);
+            display: flex; flex-direction: column; gap: 6px;
+        }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+        
+        .msg-remote { align-self: flex-start; background: #0a0a0a; color: #a0a0a0; border-left: 3px solid #333; }
+        .msg-local { align-self: flex-end; background: rgba(0, 136, 255, 0.05); color: var(--theme-glow); border-right: 3px solid var(--theme-blue); box-shadow: 0 0 10px rgba(0, 136, 255, 0.05); }
+        
+        /* Bolha da IA e Banco */
+        .msg-ai { align-self: flex-start; background: #1a0a2e; color: #e2c2ff; border-left: 3px solid var(--hybrid-accent); box-shadow: 0 0 15px rgba(163, 52, 250, 0.1); width: 100%; }
+        .msg-system { align-self: center; background: rgba(16, 185, 129, 0.1); color: #34d399; border: 1px dashed #10b981; width: 95%; text-align: center; font-size: 12px; box-shadow: 0 0 10px rgba(16, 185, 129, 0.1); }
+
+        /* Sistema de Cores / Importância */
+        .tag-important { border-color: var(--neon-red) !important; background: rgba(255,0,60,0.08) !important; color: #ff6688 !important; }
+        .tag-warning { border-color: #eab308 !important; background: rgba(234, 179, 8, 0.08) !important; color: #fde047 !important; }
+        .tag-success { border-color: #22c55e !important; background: rgba(34, 197, 94, 0.08) !important; color: #86efac !important; }
+
+        .msg-actions { display: flex; justify-content: flex-end; gap: 10px; opacity: 0.3; transition: opacity 0.2s; margin-top: 4px; border-top: 1px dashed rgba(255,255,255,0.1); padding-top: 4px; }
+        .msg-bubble:hover .msg-actions, .msg-bubble:active .msg-actions { opacity: 1; }
+        .action-btn { cursor: pointer; color: #fff; font-size: 11px; padding: 2px 5px; border-radius: 4px; }
+        .action-btn:hover { background: rgba(255,255,255,0.1); color: var(--theme-glow); }
+        .action-btn-del:hover { color: var(--neon-red); }
+
+        .ksm-logo-container { width: 40px; height: 40px; cursor: pointer; transition: all 0.3s ease; }
+        .ksm-logo-container:hover { filter: drop-shadow(0 0 8px var(--theme-blue)); transform: scale(1.05); }
+
+        .file-attachment { display: flex; align-items: center; gap: 10px; background: rgba(0, 20, 40, 0.5); padding: 8px; border-radius: 4px; cursor: pointer; border: 1px solid rgba(0, 136, 255, 0.2); }
+        .file-icon { font-size: 24px; }
+        .fa-file-pdf { color: #ff4444; }
+        .fa-file-alt { color: var(--theme-glow); }
+
+        /* Audio Player Custom */
+        .custom-audio-player { display: flex; align-items: center; gap: 10px; min-width: 200px; }
+        .play-btn { width: 30px; height: 30px; border-radius: 50%; background: #000; color: var(--theme-blue); display: flex; align-items: center; justify-content: center; cursor: pointer; border: 1px solid var(--theme-blue); box-shadow: 0 0 5px var(--theme-blue); }
+        .audio-wave { flex: 1; height: 2px; background: #333; position: relative; overflow: hidden; }
+        .audio-progress { height: 100%; width: 0%; background: var(--theme-glow); transition: width 0.1s linear; box-shadow: 0 0 10px var(--theme-glow); }
+        .audio-time { font-size: 10px; opacity: 0.7; font-family: monospace; color: var(--theme-blue); }
+
+        .input-bar { display: flex; align-items: flex-end; gap: 6px; }
+        .input-field-container { flex: 1; background: #050505; border: 1px solid #333; border-radius: 4px; display: flex; align-items: center; min-height: 45px; padding: 4px 12px; }
+        .input-field-container:focus-within { border-color: var(--theme-blue); box-shadow: 0 0 10px rgba(0, 136, 255, 0.1); }
+        
+        .ai-mode .input-field-container { border-color: var(--hybrid-accent); box-shadow: 0 0 15px rgba(163, 52, 250, 0.2); }
+        
+        .input-box { background: transparent; border: none; color: #fff; width: 100%; font-size: 16px; max-height: 100px; outline: none; padding: 10px 0; resize: none; font-family: sans-serif; }
+        
+        .recording-mode .input-field-container { background: #220a0a; border-color: var(--neon-red); justify-content: center; box-shadow: 0 0 15px rgba(255, 0, 60, 0.2); }
+        .recording-text { color: var(--neon-red); font-weight: bold; display: none; animation: pulse 1s infinite; letter-spacing: 2px; font-size: 12px; }
+        .recording-mode .input-box { display: none; }
+        .recording-mode .recording-text { display: block; }
+        @keyframes pulse { 0% { opacity: 0.5; } 50% { opacity: 1; } 100% { opacity: 0.5; } }
+
+        .upload-bar-container { position: absolute; top: -2px; left: 0; right: 0; height: 2px; background: #000; display: none; }
+        .upload-bar { height: 100%; background: var(--theme-glow); width: 0%; transition: width 0.2s; }
+        
+        .menu-dropdown { position: absolute; top: 65px; right: 10px; width: 220px; background: rgba(0,0,0,0.95); border: 1px solid #333; z-index: 200; display: none; flex-direction: column; box-shadow: 0 10px 30px rgba(0,0,0,0.8); border-left: 2px solid var(--theme-blue); }
+        .menu-item { padding: 15px; color: #aaa; border-bottom: 1px solid #111; cursor: pointer; font-size: 12px; display: flex; align-items: center; gap: 10px; transition: all 0.2s; }
+        .menu-item:hover { background: rgba(0, 136, 255, 0.1); color: #fff; padding-left: 20px;}
+
+        /* Interface WebRTC */
+        #call-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.95); z-index: 9999; display: none; flex-direction: column; align-items: center; justify-content: center; backdrop-filter: blur(10px); }
+        .call-pulse { width: 150px; height: 150px; border-radius: 50%; border: 2px solid var(--theme-blue); display: flex; align-items: center; justify-content: center; box-shadow: 0 0 20px var(--theme-blue); animation: call-pulse-anim 2s infinite; margin-bottom: 50px; }
+        @keyframes call-pulse-anim { 0% { box-shadow: 0 0 0 0 rgba(0, 136, 255, 0.7); } 70% { box-shadow: 0 0 0 50px rgba(0, 136, 255, 0); } 100% { box-shadow: 0 0 0 0 rgba(0, 136, 255, 0); } }
+        .call-btn { width: 70px; height: 70px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-size: 24px; cursor: pointer; transition: transform 0.2s; border: 2px solid rgba(255,255,255,0.1); }
+        .call-btn:active { transform: scale(0.9); }
+        .btn-answer { background: #22c55e; color: black; box-shadow: 0 0 15px #22c55e; }
+        .btn-hangup { background: #ef4444; color: white; box-shadow: 0 0 15px #ef4444; }
+
+        /* Estilo do Toast In-App */
+        .ksm-toast { position: fixed; top: -100px; left: 50%; transform: translateX(-50%); background: rgba(0, 10, 20, 0.95); border: 1px solid var(--theme-blue); color: white; padding: 12px 24px; border-radius: 8px; z-index: 10000; display: flex; align-items: center; gap: 12px; box-shadow: 0 5px 15px rgba(0, 136, 255, 0.3); transition: top 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275); min-width: 250px; max-width: 90vw; }
+        .ksm-toast.show { top: 20px; }
+
+        .filtered-out { display: none !important; }
+        
+        #bank-modal { display: none; }
+        #history-panel { display: none; }
+        input[type=number]::-webkit-inner-spin-button, input[type=number]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+        
+        /* Custom Scrollbar for History */
+        .history-scroll::-webkit-scrollbar { width: 4px; }
+        .history-scroll::-webkit-scrollbar-track { background: transparent; }
+        .history-scroll::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+
+        .media-wrap { position: relative; display: inline-block; max-width: 100%; }
+        .media-download-btn {
+            position: absolute; top: 6px; right: 6px; width: 28px; height: 28px;
+            border-radius: 50%; background: rgba(0,0,0,0.75); border: 1px solid rgba(0,136,255,0.5);
+            color: var(--theme-glow); display: flex; align-items: center; justify-content: center;
+            cursor: pointer; font-size: 11px; opacity: 0.85; transition: all 0.2s; z-index: 5;
+        }
+        .media-download-btn:hover { opacity: 1; background: rgba(0,136,255,0.25); transform: scale(1.05); }
+    </style>
+</head>
+<body>
+
+<!-- Definições de SVG -->
+<svg style="position: absolute; width: 0; height: 0; overflow: hidden;">
+    <defs>
+        <linearGradient id="ksmBlueGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" style="stop-color:#00c3ff;stop-opacity:1" />
+            <stop offset="100%" style="stop-color:#0088ff;stop-opacity:1" />
+        </linearGradient>
+        <symbol id="icon-ksm-official" viewBox="0 0 512 512">
+            <path d="M130 130 H382 V330 H280 L230 390 L210 330 H130 V130 Z" fill="#0a0a0a" stroke="url(#ksmBlueGrad)" stroke-width="25" stroke-linejoin="round" />
+            <g transform="translate(180, 180) scale(1.5)">
+                <rect x="0" y="0" width="14" height="100" fill="#fff" />
+                <rect x="55" y="0" width="14" height="65" transform="rotate(45 60 0)" fill="#fff" />
+                <rect x="18" y="55" width="14" height="65" transform="rotate(-45 20 60)" fill="#fff" />
+                <circle cx="7" cy="7" r="8" fill="#0088ff" />
+                <circle cx="7" cy="93" r="8" fill="#0088ff" />
+                <circle cx="93" cy="7" r="8" fill="#0088ff" />
+                <circle cx="93" cy="93" r="8" fill="#0088ff" />
+            </g>
+        </symbol>
+    </defs>
+</svg>
+
+<div id="ksm-toast" class="ksm-toast">
+    <i class="fas fa-bell text-[#00c3ff] text-xl" id="toast-icon"></i>
+    <div class="flex flex-col flex-1 overflow-hidden">
+        <span id="toast-title" class="text-xs font-bold text-[#00c3ff] truncate"></span>
+        <span id="toast-body" class="text-[10px] opacity-80 truncate"></span>
+    </div>
+</div>
+
+<!-- Modal Call Interface -->
+<div id="call-overlay">
+    <div class="call-pulse"><i class="fas fa-phone text-4xl text-[#00c3ff]"></i></div>
+    <div id="call-status" class="text-white text-xl font-mono tracking-widest mb-8 animate-pulse">A CHAMAR...</div>
+    <div class="flex gap-12" id="call-actions"></div>
+</div>
+
+<!-- Modal Purge / Destruição -->
+<div id="purge-modal" class="fixed inset-0 z-[9999] hidden flex items-center justify-center bg-black/95 p-6 backdrop-blur-sm">
+    <div class="w-full max-w-sm bg-black border border-red-900/50 p-6 shadow-2xl shadow-red-900/20 relative overflow-hidden">
+        <div class="absolute top-0 left-0 w-full h-1 bg-gradient-to-r from-red-900 via-red-500 to-red-900 animate-pulse"></div>
+        <h2 class="text-red-500 font-bold text-center mb-6 uppercase text-xs tracking-[0.3em] border-b border-red-900/30 pb-2">Destruição de Dados</h2>
+        <input type="password" id="key1" placeholder="SENHA 1" class="bg-zinc-900 w-full p-3 mb-2 text-white text-center border border-zinc-800 focus:border-red-600 outline-none text-xs transition-colors">
+        <input type="password" id="key2" placeholder="SENHA 2" class="bg-zinc-900 w-full p-3 mb-6 text-white text-center border border-zinc-800 focus:border-red-600 outline-none text-xs transition-colors">
+        <div class="flex gap-3">
+            <button onclick="document.getElementById('purge-modal').style.display='none'" class="flex-1 py-3 text-zinc-500 hover:text-white text-xs border border-transparent hover:border-zinc-700 transition-all">CANCELAR</button>
+            <button onclick="runPurge()" class="flex-1 py-3 bg-red-900/10 hover:bg-red-600 text-red-500 hover:text-white border border-red-900/50 text-xs transition-all font-bold tracking-wider">EXECUTAR</button>
+        </div>
+    </div>
+</div>
+
+<!-- Modal KSM Bank com Extrato e Registo -->
+<div id="bank-modal" class="fixed inset-0 z-[9999] flex items-center justify-center bg-black/95 p-4 backdrop-blur-md">
+    <div class="w-full max-w-sm bg-[#050a0f] border border-[#0088ff]/30 p-6 rounded-xl shadow-[0_0_30px_rgba(0,136,255,0.15)] relative overflow-hidden flex flex-col max-h-[90vh]">
+        <button onclick="document.getElementById('bank-modal').style.display='none'" class="absolute top-4 right-4 text-zinc-500 hover:text-white"><i class="fas fa-times"></i></button>
+        
+        <div class="text-center mb-4 shrink-0">
+            <i class="fas fa-wallet text-3xl text-emerald-500 mb-2"></i>
+            <h2 class="text-white font-bold tracking-widest">SESSÃO BANK</h2>
+            <p class="text-xs text-zinc-400">Saldo da Sala: <span id="modal-balance-display" class="font-bold text-emerald-400">R$ 0,00</span></p>
+        </div>
+
+        <!-- Abas de Navegação -->
+        <div class="flex border-b border-zinc-800 mb-4 shrink-0">
+            <button onclick="switchBankTab('deposit')" id="tab-deposit" class="flex-1 pb-2 text-xs font-bold uppercase text-emerald-400 border-b-2 border-emerald-400 transition-colors">Depositar</button>
+            <button onclick="switchBankTab('history')" id="tab-history" class="flex-1 pb-2 text-xs font-bold uppercase text-zinc-500 border-b-2 border-transparent hover:text-white transition-colors">Extrato da Sala</button>
+        </div>
+
+        <!-- Painel de Depósito -->
+        <div id="deposit-panel" class="flex-1 overflow-y-auto">
+            <div class="bg-black/50 border border-emerald-500/20 rounded-lg p-5 mb-4 flex flex-col gap-3 relative">
+                <label class="text-xs text-zinc-400 font-bold uppercase tracking-wider text-center">Valor do Depósito (R$)</label>
+                <input type="number" id="deposit-input" min="5.00" step="0.01" value="5.00" oninput="updateFeeDisplay()" class="w-full bg-black border border-zinc-700 text-white p-3 rounded outline-none focus:border-emerald-500 text-center text-2xl font-mono transition-colors" />
+                
+                <!-- Mensagem dinâmica de taxa zero -->
+                <p id="fee-display" class="text-[10px] text-zinc-500 text-center -mt-1 bg-yellow-500/10 py-1 rounded border border-yellow-500/20">Saldo creditado: R$ 4,50 (Taxa de rede: -10%)</p>
+                
+                <div class="flex mt-2">
+                    <button onclick="processDeposit()" id="btn-generate-pix" class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-bold py-3 rounded transition-colors tracking-widest text-sm shadow-[0_0_15px_rgba(16,185,129,0.3)]">
+                        <i class="fa-brands fa-pix mr-2"></i> GERAR PIX
+                    </button>
+                </div>
+            </div>
+
+            <!-- Área de Pagamento Dinâmica (PIX Real) -->
+            <div id="payment-area" class="hidden flex-col items-center border-t border-[#0088ff]/20 pt-4 mt-2">
+                <p class="text-[10px] uppercase text-zinc-400 font-bold mb-3">Leia ou copie o código Pix</p>
+                <div id="pix-qrcode" class="bg-white p-2 rounded mb-3 flex items-center justify-center min-h-[160px] min-w-[160px]"></div>
+                <div class="flex w-full gap-0 shadow-lg">
+                    <input type="text" id="pix-string" readonly class="flex-1 bg-[#0a101a] border border-zinc-700 text-zinc-300 text-[10px] p-3 rounded-l outline-none truncate" />
+                    <button onclick="copyPixCode()" class="bg-[#0088ff] text-white px-5 rounded-r hover:bg-[#00c3ff] transition-colors"><i class="fas fa-copy"></i></button>
+                </div>
+                <div id="payment-status" class="mt-4 text-xs font-mono text-yellow-500 animate-pulse"><i class="fas fa-spinner fa-spin"></i> A aguardar pagamento...</div>
+            </div>
+        </div>
+
+        <!-- Painel de Histórico (Extrato) -->
+        <div id="history-panel" class="flex-1 overflow-y-auto history-scroll pr-1">
+            <div id="history-list" class="flex flex-col gap-2">
+                <!-- Itens injetados via JS -->
+                <div class="text-center text-xs text-zinc-600 mt-4">A carregar histórico...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="lock-screen" class="fixed inset-0 z-[5000] bg-black flex flex-col items-center justify-center p-6">
+    <div class="mb-8 w-24 h-24 animate-bounce-slow">
+        <svg viewBox="0 0 512 512" class="w-full h-full drop-shadow-[0_0_15px_rgba(0,136,255,0.6)]"><use href="#icon-ksm-official" /></svg>
+    </div>
+    <div class="text-[#0088ff] text-[10px] tracking-[5px] mb-4 opacity-70 font-bold">KSM ENCRYPTION</div>
+    <input type="tel" id="seed-input" placeholder="0000" pattern="[0-9]*" inputmode="numeric"
+           class="bg-black text-[#00c3ff] text-center text-3xl p-4 w-full max-w-[200px] outline-none border-b-2 border-zinc-800 focus:border-[#0088ff] mb-8 font-mono tracking-widest transition-all"
+           oninput="this.value = this.value.replace(/[^0-9]/g, '')" onkeydown="if(event.key==='Enter') activate()">
+    <button onclick="activate()" class="text-[#0088ff] border border-[#0088ff]/30 px-8 py-3 hover:bg-[#0088ff]/10 hover:border-[#0088ff] text-xs tracking-widest uppercase">Decriptar Acesso</button>
+</div>
+
+<div id="main-ui" class="hidden opacity-0 transition-opacity duration-500">
+    <header class="flex items-center justify-between px-4">
+        <div class="flex items-center gap-3">
+            <div onclick="triggerAlert()" class="ksm-logo-container flex items-center justify-center" id="logo-alert-btn">
+                <svg viewBox="0 0 512 512" class="w-full h-full"><use href="#icon-ksm-official" /></svg>
+            </div>
+            <div class="flex flex-col">
+                <span id="node-id" class="text-white font-bold text-xs tracking-wider">KSM//VAULT</span>
+                <span id="online-status" class="text-[9px] text-[#0088ff] font-mono opacity-80">OFFLINE</span>
+            </div>
+        </div>
+        
+        <div class="flex items-center gap-2 sm:gap-3 relative">
+            <!-- Call Button -->
+            <button onclick="startCall()" class="text-green-500 hover:text-green-400 mr-1 sm:mr-2 animate-pulse text-lg" title="Iniciar Chamada">
+                <i class="fas fa-phone-alt"></i>
+            </button>
+
+            <!-- Botão de Carteira KSM Bank (Tamanho Reduzido) -->
+            <button onclick="openBank()" class="text-emerald-400 hover:text-emerald-300 text-[9px] sm:text-[10px] font-bold bg-emerald-500/10 px-2 py-1.5 rounded border border-emerald-500/30 flex items-center gap-1.5 transition-colors whitespace-nowrap">
+                <i class="fas fa-wallet text-xs"></i> <span id="balance-display">R$ 0,00</span>
+            </button>
+            
+            <button onclick="toggleFilterMenu()" class="text-zinc-400 hover:text-white text-lg ml-1" title="Filtrar por Cor"><i class="fas fa-filter"></i></button>
+
+            <!-- Botão Subtil de Notificações -->
+            <button id="bell-notify-btn" onclick="enableNotifications()" class="text-yellow-600 hover:text-yellow-400 text-lg ml-1 hidden" title="Habilitar Notificações (Celular/PC)"><i class="fas fa-bell"></i></button>
+
+            <span id="typing-indicator" class="text-[9px] text-[#00c3ff] hidden animate-pulse font-bold tracking-widest">A ESCREVER...</span>
+            <button onclick="toggleMenu()" class="text-zinc-500 hover:text-white menu-btn text-xl ml-1"><i class="fas fa-bars"></i></button>
+            
+            <div id="filter-menu" class="menu-dropdown" style="top: 50px; right: 50px; width: 180px;">
+                <div class="menu-item" onclick="applyFilter('all')"><i class="fas fa-globe"></i> Todas</div>
+                <div class="menu-item text-red-500" onclick="applyFilter('important')"><i class="fas fa-circle"></i> Importante</div>
+                <div class="menu-item text-yellow-500" onclick="applyFilter('warning')"><i class="fas fa-circle"></i> Alerta</div>
+                <div class="menu-item text-[#a334fa]" onclick="applyFilter('ai')"><i class="fas fa-robot"></i> Respostas IA</div>
+            </div>
+
+            <div id="dropdown-menu" class="menu-dropdown">
+                <!-- Opção Sutil de Notificação -->
+                <div class="menu-item" onclick="enableNotifications()"><i class="fas fa-bell text-yellow-500"></i> Habilitar Notificações</div>
+                <div class="menu-item" onclick="shareSession()"><i class="fas fa-share-alt text-purple-500"></i> Partilhar Ligação</div>
+                <div class="menu-item" onclick="exportChat()"><i class="fas fa-download text-[#0088ff]"></i> Exportar Conversa</div>
+                <div class="menu-item" onclick="importChatDesktop()"><i class="fas fa-upload text-green-500"></i> Importar Conversa</div>
+                <input type="file" id="import-input" accept=".json" class="hidden" onchange="importChat(this)">
+                <div class="menu-item" onclick="document.getElementById('purge-modal').style.display='flex'">
+                    <i class="fas fa-trash text-red-500"></i> Protocolo Destruição
+                </div>
+                <div class="menu-item" onclick="location.reload()"><i class="fas fa-power-off text-zinc-500"></i> Encerrar Sessão</div>
+            </div>
+        </div>
+    </header>
+
+    <main id="vault-core"></main>
+
+    <footer class="chat-footer relative">
+        <div class="upload-bar-container" id="upload-progress-container"><div class="upload-bar" id="upload-progress-bar"></div></div>
+        <div id="input-bar-ref" class="input-bar">
+            <!-- Seletor de Categoria -->
+            <button id="tag-selector" onclick="cycleTag()" class="w-10 h-10 flex items-center justify-center text-zinc-500 bg-zinc-900 border border-zinc-800 rounded flex-shrink-0" data-tag="default" title="Importância da Mensagem">
+                <i class="fas fa-tag"></i>
+            </button>
+            
+            <label id="file-attach-btn" class="p-2 text-zinc-500 cursor-pointer hover:text-[#00c3ff] transition-colors flex-shrink-0" onclick="handleAttachClick(event)">
+                <i class="fas fa-paperclip text-lg"></i>
+                <input type="file" id="file-input" accept="image/*,application/pdf,.pdf,text/plain,.txt,.doc,.docx,.zip,.rar,.mp3,.mp4,.webm" class="hidden">
+            </label>
+            
+            <div class="input-field-container">
+                <input type="text" id="data-input" placeholder="Mensagem segura..." class="input-box" autocomplete="off">
+                <span class="recording-text">TRANSMITINDO ÁUDIO...</span>
+            </div>
+
+            <!-- Botão Modo IA -->
+            <button id="ai-toggle-btn" onclick="toggleAIMode()" class="w-10 h-10 flex items-center justify-center text-zinc-500 bg-zinc-900 border border-zinc-800 transition-all hover:border-[#a334fa] rounded flex-shrink-0" title="Ativar Neural Core (Gratuito)">
+                <i class="fas fa-brain"></i>
+            </button>
+
+            <!-- Enviar / Gravar -->
+            <button id="action-btn" class="w-12 h-12 flex items-center justify-center text-zinc-500 bg-zinc-900 border border-zinc-800 transition-all hover:border-[#0088ff]/50 rounded flex-shrink-0">
+                <i class="fas fa-microphone" id="btn-icon"></i>
+            </button>
+        </div>
+    </footer>
+</div>
+
+<script>
+    window._fileCache = {};
+    window.isDesktopApp = false;
+    window.isAndroidApp = false;
+
+    function setupDesktopBridge() {
+        const bind = () => {
+            if (!(window.pywebview && window.pywebview.api)) return false;
+            window.isDesktopApp = true;
+            return true;
+        };
+        if (!bind()) {
+            const timer = setInterval(() => { if (bind()) clearInterval(timer); }, 200);
+        }
+    }
+
+    window.setupAndroidBridge = function() {
+        if (!window.KsmAndroid) return false;
+        window.isAndroidApp = true;
+        window.isDesktopApp = true;
+        window.pywebview = { api: {
+            pick_file: function() { return new Promise(function(resolve) {
+                window.__androidPickResolve = resolve;
+                KsmAndroid.pickFile();
+            }); },
+            pick_json_file: function() { return new Promise(function(resolve) {
+                window.__androidPickResolve = resolve;
+                KsmAndroid.pickJsonFile();
+            }); },
+            save_file: function(b64, name) { return Promise.resolve(JSON.parse(KsmAndroid.saveFile(b64, name))); },
+            save_text: function(content, name) { return Promise.resolve(JSON.parse(KsmAndroid.saveText(content, name))); },
+            get_download_folder: function() { return KsmAndroid.getDownloadFolder(); }
+        }};
+        return true;
+    };
+
+    window.onAndroidFilePicked = function(picked) {
+        if (window.__androidPickResolve) {
+            const resolve = window.__androidPickResolve;
+            window.__androidPickResolve = null;
+            resolve(picked);
+            if (picked && picked.text) return;
+            if (picked) processUploadedFile(picked);
+            return;
+        }
+        if (picked && picked.text) processImportText(picked.text);
+        else if (picked) processUploadedFile(picked);
+    };
+
+    window.handleAttachClick = async function(e) {
+        if (window.isDesktopApp && window.pywebview.api.pick_file) {
+            e.preventDefault();
+            e.stopPropagation();
+            const picked = await window.pywebview.api.pick_file();
+            if (picked) await processUploadedFile(picked);
+            return false;
+        }
+    };
+
+    async function processUploadedFile(file) {
+        let b64, fileName, mimeType;
+        if (file.data) {
+            mimeType = file.type || 'application/octet-stream';
+            fileName = file.name || 'ficheiro';
+            b64 = `data:${mimeType};base64,${file.data}`;
+        } else if (file instanceof File) {
+            fileName = file.name;
+            mimeType = file.type || 'application/octet-stream';
+            b64 = await new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.onload = evt => resolve(evt.target.result);
+                reader.onerror = reject;
+                reader.readAsDataURL(file);
+            });
+        } else return;
+
+        const isImage = mimeType.startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(fileName);
+        const isPdf = mimeType === 'application/pdf' || fileName.toLowerCase().endsWith('.pdf');
+        const isAudio = mimeType.startsWith('audio/') || /\.(mp3|wav|ogg|webm|m4a)$/i.test(fileName);
+        const isVideo = mimeType.startsWith('video/') || /\.(mp4|avi|mov|mkv)$/i.test(fileName);
+
+        if (isImage) {
+            const img = new Image();
+            img.onload = async function() {
+                const cvs = document.createElement('canvas'); const ctx = cvs.getContext('2d');
+                let w = img.width, h = img.height, max = 1000;
+                if (w > h) { if (w > max) { h *= max / w; w = max; } } else { if (h > max) { w *= max / h; h = max; } }
+                cvs.width = w; cvs.height = h; ctx.drawImage(img, 0, 0, w, h);
+                pushData(cvs.toDataURL('image/jpeg', 0.8), 'img', fileName);
+            };
+            img.src = b64;
+        } else if (isAudio) {
+            pushData(b64, 'aud', fileName);
+        } else if (isVideo) {
+            pushData(b64, 'doc', fileName);
+        } else {
+            pushData(b64, isPdf ? 'pdf' : 'doc', fileName);
+        }
+    }
+
+    window.downloadFileByKey = async function(key, fileName) {
+        const base64 = window._fileCache[key];
+        if (!base64) { showToast("Erro", "Ficheiro indisponivel.", "warning"); return; }
+        const safeName = (fileName || 'ficheiro').replace(/['"\\]/g, '');
+        if (window.isDesktopApp && window.pywebview.api.save_file) {
+            const res = await window.pywebview.api.save_file(base64, safeName);
+            if (res.ok) showToast("Download", `Guardado em: ${res.path}`);
+            else showToast("Erro", res.error || "Falha no download.", "warning");
+        } else {
+            const url = await base64ToBlobUrl(base64);
+            downloadFile(url, safeName);
+        }
+    };
+
+    window.importChatDesktop = async function() {
+        toggleMenu();
+        if (window.isDesktopApp && window.pywebview.api.pick_json_file) {
+            const picked = await window.pywebview.api.pick_json_file();
+            if (picked) processImportText(picked.text);
+            return;
+        }
+        document.getElementById('import-input').click();
+    };
+
+    function processImportText(text) {
+        try {
+            const msgs = JSON.parse(text);
+            if (Array.isArray(msgs) && confirm(`Importar ${msgs.length} mensagens?`)) {
+                (async () => {
+                    for (let i = 0; i < msgs.length; i++) {
+                        const m = msgs[i];
+                        await database.ref('stream/' + VAULT_ID).push({ d: await encrypt(JSON.stringify({ uid: m.uid, txt: m.txt, heavy: m.heavy, type: m.type, fname: m.fname, tag: m.tag, ts: m.ts })) });
+                    }
+                    showToast("Sucesso", "Importacao concluida.");
+                })();
+            }
+        } catch (e) { alert("Ficheiro corrompido."); }
+    }
+
+    window.previewImage = function(url) { window.open(url); };
+
+    // --- GESTÃO SEGURA DO CONTEXTO DE ÁUDIO ---
+    let audioContext = null;
+    
+    // Contorna bloqueios mobile ativando o Audio Context no primeiro clique do utilizador
+    document.addEventListener('click', function() {
+        try {
+            if (!audioContext) {
+                audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            if (audioContext.state === 'suspended') {
+                audioContext.resume();
+            }
+        } catch (e) {}
+    });
+
+    window.resumeAudioContext = function() {
+        try {
+            if (!audioContext) audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            if (audioContext.state === 'suspended') audioContext.resume();
+        } catch(e) {}
+    }
+
+    // --- NOTIFICAÇÕES E TOAST ---
+    function showToast(title, body, type = 'default') {
+        const toast = document.getElementById('ksm-toast');
+        const icon = document.getElementById('toast-icon');
+        document.getElementById('toast-title').innerText = title;
+        document.getElementById('toast-body').innerText = body;
+        
+        if(type === 'ai') {
+            icon.className = "fas fa-robot text-[#a334fa] text-xl";
+            document.getElementById('toast-title').className = "text-xs font-bold text-[#a334fa] truncate";
+            toast.style.borderColor = "var(--hybrid-accent)";
+        } else if (type === 'bank') {
+            icon.className = "fas fa-wallet text-emerald-500 text-xl";
+            document.getElementById('toast-title').className = "text-xs font-bold text-emerald-500 truncate";
+            toast.style.borderColor = "#10b981";
+        } else if (type === 'warning') {
+            icon.className = "fas fa-exclamation-triangle text-yellow-500 text-xl";
+            document.getElementById('toast-title').className = "text-xs font-bold text-yellow-500 truncate";
+            toast.style.borderColor = "#eab308";
+        } else {
+            icon.className = "fas fa-bell text-[#00c3ff] text-xl";
+            document.getElementById('toast-title').className = "text-xs font-bold text-[#00c3ff] truncate";
+            toast.style.borderColor = "var(--theme-blue)";
+        }
+
+        toast.classList.add('show');
+        setTimeout(() => toast.classList.remove('show'), 4000);
+    }
+
+    function triggerNativeNotification(title, body) {
+        if (window.KsmAndroid) {
+            if (document.hidden || !document.hasFocus()) {
+                if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
+                KsmAndroid.showNotification(title, body);
+            }
+            return;
+        }
+        if (document.hidden) {
+            if(navigator.vibrate) navigator.vibrate([200, 100, 200]);
+            if ("Notification" in window && Notification.permission === "granted") {
+                new Notification(title, { body: body, icon: 'https://cdn-icons-png.flaticon.com/512/3135/3135715.png' });
+            }
+        }
+    }
+
+    // Pedido Sutil de Notificação
+    window.enableNotifications = function() {
+        if (window.KsmAndroid) {
+            KsmAndroid.requestNotificationPermission();
+            showToast("Sucesso", "Notificacoes Android ativadas para novas mensagens!");
+            const bell = document.getElementById('bell-notify-btn');
+            if (bell) bell.classList.add('hidden');
+        } else if ("Notification" in window) {
+            Notification.requestPermission().then(permission => {
+                if (permission === "granted") {
+                    showToast("Sucesso", "Notificações ativadas para novas mensagens!");
+                    const bell = document.getElementById('bell-notify-btn');
+                    if(bell) bell.classList.add('hidden');
+                } else {
+                    showToast("Aviso", "Notificações não autorizadas pelo navegador.", "warning");
+                }
+            });
+        } else {
+            showToast("Erro", "O seu navegador não suporta notificações nativas.", "warning");
+        }
+        
+        const menu = document.getElementById('dropdown-menu');
+        if (menu.style.display === 'flex') {
+            toggleMenu();
+        }
+    };
+
+    function checkNotificationStatus() {
+        if ("Notification" in window && Notification.permission === "default") {
+            const bell = document.getElementById('bell-notify-btn');
+            if(bell) bell.classList.remove('hidden');
+        }
+    }
+
+    // --- FIREBASE CONFIG E IDENTIFICAÇÃO PERSISTENTE ---
+    const firebaseConfig = { databaseURL: "https://oxnes-5f888-default-rtdb.firebaseio.com/" };
+    if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+    const database = firebase.database();
+
+    let VAULT_ID = "";
+    let SESSION_KEY = null;
+    
+    // Identificador persistente para o dispositivo atual
+    let LOCAL_UID = localStorage.getItem('ksm_vault_uid');
+    if (!LOCAL_UID) {
+        LOCAL_UID = "USR-" + Math.random().toString(36).substring(2,8).toUpperCase();
+        localStorage.setItem('ksm_vault_uid', LOCAL_UID);
+    }
+
+    const CHUNK_SIZE = 128 * 1024; 
+    let currentFilter = 'all';
+    let localHistory = [];
+
+    // --- VARIÁVEIS CHAMADA DE VOZ ---
+    let localStream = null;
+    let callActive = false;
+    let ringInterval = null;
+    let callRecorder = null;
+    let mediaRecorder = null;
+    let audioChunks = [];
+    let isRecording = false;
+    let recordingInterval = null;
+
+    // --- ESTADOS BANCÁRIOS E IA ---
+    let myBalanceCents = 0;
+    let aiModeActive = false;
+    let pixPollingInterval = null;
+
+    // Chaves da API (WooVi API)
+    const WOOVI_AUTH = "Q2xpZW50X0lkXzc3YTAxZTM0LTZlODAtNDA0OC04ZmFjLWVlMDYyNzE2OGRhZDpDbGllbnRfU2VjcmV0X3RtNFFXRko1WXlrNWFGb21jU3ZvK3ZlSTMvZnVYVzBFWW1ETmhuSXpFVDg9";
+    const WOOVI_ENDPOINT = "https://api.woovi.com/api/v1/charge";
+
+    // --- FUNÇÃO UNIVERSAL UUID ---
+    function generateUniversalID() {
+        if (window.crypto && window.crypto.randomUUID) {
+            return window.crypto.randomUUID();
+        }
+        return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function(c) {
+            var r = Math.random() * 16 | 0, v = c === 'x' ? r : (r & 0x3 | 0x8);
+            return v.toString(16);
+        });
+    }
+
+    // --- CRIPTOGRAFIA E INICIALIZAÇÃO ---
+    async function activate() {
+        const seed = document.getElementById('seed-input').value;
+        if(!seed) return;
+        try {
+            const enc = new TextEncoder();
+            const keyMat = await crypto.subtle.importKey("raw", enc.encode(seed), "PBKDF2", false, ["deriveBits"]);
+            const bits = await crypto.subtle.deriveBits({name: "PBKDF2", salt: enc.encode("ksm_vault_salt_v3"), iterations: 90000, hash: "SHA-256"}, keyMat, 512);
+            const arr = new Uint8Array(bits);
+            const idHash = await crypto.subtle.digest("SHA-256", arr.slice(0,32));
+            VAULT_ID = Array.from(new Uint8Array(idHash)).map(b=>b.toString(16).padStart(2,'0')).join('').slice(0,12);
+            SESSION_KEY = await crypto.subtle.importKey("raw", arr.slice(32,64), "AES-GCM", false, ["encrypt","decrypt"]);
+            
+            document.getElementById('node-id').innerText = `KSM ID: ${VAULT_ID}`;
+            document.getElementById('lock-screen').style.display = 'none';
+            document.getElementById('main-ui').classList.remove('hidden');
+            setTimeout(()=> document.getElementById('main-ui').classList.remove('opacity-0'), 50);
+            
+            // Exibe sino sutil de notificação caso nunca tenha sido pedido
+            checkNotificationStatus();
+            
+            // Configurações e Listeners essenciais
+            setupMobileViewport(); 
+            initStreamSync(); 
+            initBank(); 
+            initPresence(); 
+            listenAlerts(); 
+            initCallListeners();
+            setupInteractions(); // Inicia os controlos do chat para permitir enviar mensagens
+            playNotificationSound();
+        } catch(e) { showToast("Erro", "Falha na decriptação.", "warning"); }
+    }
+
+    async function encrypt(txt) {
+        const iv = crypto.getRandomValues(new Uint8Array(12));
+        const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, SESSION_KEY, new TextEncoder().encode(txt));
+        const res = new Uint8Array(iv.length + ct.byteLength);
+        res.set(iv); res.set(new Uint8Array(ct), iv.length);
+        let binary = '';
+        for (let i = 0; i < res.length; i += 32768) binary += String.fromCharCode.apply(null, res.subarray(i, i + 32768));
+        return btoa(binary);
+    }
+
+    async function decrypt(str) {
+        try {
+            const raw = Uint8Array.from(atob(str), c=>c.charCodeAt(0));
+            return new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM", iv: raw.slice(0,12)}, SESSION_KEY, raw.slice(12)));
+        } catch { return null; }
+    }
+
+    // --- KSM BANK (SISTEMA DE SALDO PARTILHADO NA SESSÃO) ---
+    function initBank() {
+        const balanceRef = database.ref(`vault_bank/${VAULT_ID}/shared_balance`);
+        balanceRef.on('value', snap => {
+            const val = snap.val();
+            myBalanceCents = val || 0;
+            const fmt = (myBalanceCents / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            document.getElementById('balance-display').innerText = fmt;
+            document.getElementById('modal-balance-display').innerText = fmt;
+        });
+
+        database.ref(`vault_bank/${VAULT_ID}/history`).orderByChild('timestamp').limitToLast(20).on('value', snap => {
+            renderHistory(snap.val());
+        });
+    }
+
+    window.updateFeeDisplay = function() {
+        const rawVal = document.getElementById('deposit-input').value.replace(',', '.');
+        const val = parseFloat(rawVal) || 0;
+        const netValue = val * 0.90; // Taxa de 10%
+        document.getElementById('fee-display').innerText = `Saldo creditado: ${netValue.toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'})} (Taxa de rede: -10%)`;
+    }
+
+    window.openBank = function() {
+        document.getElementById('bank-modal').style.display = 'flex';
+        switchBankTab('deposit');
+        updateFeeDisplay();
+    }
+
+    window.switchBankTab = function(tabName) {
+        const depTab = document.getElementById('tab-deposit');
+        const histTab = document.getElementById('tab-history');
+        const depPanel = document.getElementById('deposit-panel');
+        const histPanel = document.getElementById('history-panel');
+
+        if(tabName === 'deposit') {
+            depTab.className = "flex-1 pb-2 text-xs font-bold uppercase text-emerald-400 border-b-2 border-emerald-400 transition-colors";
+            histTab.className = "flex-1 pb-2 text-xs font-bold uppercase text-zinc-500 border-b-2 border-transparent hover:text-white transition-colors";
+            depPanel.style.display = 'block';
+            histPanel.style.display = 'none';
+        } else {
+            histTab.className = "flex-1 pb-2 text-xs font-bold uppercase text-emerald-400 border-b-2 border-emerald-400 transition-colors";
+            depTab.className = "flex-1 pb-2 text-xs font-bold uppercase text-zinc-500 border-b-2 border-transparent hover:text-white transition-colors";
+            histPanel.style.display = 'block';
+            depPanel.style.display = 'none';
+        }
+    }
+
+    function renderHistory(historyData) {
+        const list = document.getElementById('history-list');
+        list.innerHTML = '';
+        if(!historyData) {
+            list.innerHTML = '<div class="text-center text-xs text-zinc-600 mt-4">Nenhuma transação encontrada.</div>';
+            return;
+        }
+
+        const arr = Object.values(historyData).sort((a,b) => b.timestamp - a.timestamp);
+        
+        arr.forEach(item => {
+            const date = new Date(item.timestamp).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute:'2-digit' });
+            const isDeposit = item.type !== 'expense';
+            const icon = isDeposit ? '<i class="fas fa-arrow-down text-emerald-500"></i>' : '<i class="fas fa-arrow-up text-red-500"></i>';
+            const label = isDeposit ? 'Depósito na Sala' : 'Pesquisa IA';
+            const valueFormat = (item.amount / 100).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
+            const colorClass = isDeposit ? 'text-emerald-400' : 'text-red-400';
+            const sign = isDeposit ? '+' : '-';
+
+            list.innerHTML += `
+                <div class="flex items-center justify-between bg-black/40 p-3 rounded border border-zinc-800/50">
+                    <div class="flex items-center gap-3">
+                        <div class="w-8 h-8 rounded-full bg-zinc-900 flex items-center justify-center text-xs border border-zinc-800">
+                            ${icon}
+                        </div>
+                        <div class="flex flex-col">
+                            <span class="text-white text-xs font-bold">${label}</span>
+                            <span class="text-[9px] text-zinc-500">${date}</span>
+                        </div>
+                    </div>
+                    <div class="font-mono text-sm font-bold ${colorClass}">${sign}${valueFormat}</div>
+                </div>
+            `;
+        });
+    }
+
+    window.processDeposit = async function() {
+        const rawVal = document.getElementById('deposit-input').value.replace(',', '.');
+        const val = parseFloat(rawVal);
+        if(isNaN(val) || val < 5) { showToast("Aviso", "O depósito mínimo é de R$ 5,00", "warning"); return; }
+        const cents = Math.round(val * 100);
+        await createPixCharge(cents);
+    }
+
+    async function createPixCharge(priceCents) {
+        const statusEl = document.getElementById('payment-status');
+        const area = document.getElementById('payment-area');
+        const btn = document.getElementById('btn-generate-pix');
+        const qrContainer = document.getElementById('pix-qrcode');
+        
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> A GERAR...';
+        area.style.display = 'flex';
+        statusEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> A contactar banco...';
+
+        const correlationID = generateUniversalID();
+        const payload = { correlationID: correlationID, value: priceCents, comment: `Depósito KSM Bank` };
+
+        try {
+            const res = await fetch(WOOVI_ENDPOINT, {
+                method: "POST",
+                headers: { "Authorization": WOOVI_AUTH, "Content-Type": "application/json" },
+                body: JSON.stringify(payload)
+            });
+            const data = await res.json();
+            
+            if(!res.ok) throw new Error(data.error || "Falha na API");
+            if (!data.charge || !data.charge.brCode) throw new Error("A API não devolveu um código PIX.");
+
+            document.getElementById('pix-string').value = data.charge.brCode;
+            qrContainer.innerHTML = '';
+            try {
+                new QRCode(qrContainer, { text: data.charge.brCode, width: 160, height: 160, colorDark: "#000000", colorLight: "#ffffff", correctLevel: QRCode.CorrectLevel.L });
+            } catch(e) { qrContainer.innerHTML = '<span class="text-[10px] text-zinc-500 text-center block p-4">Erro visual QRCode. Copie o link abaixo.</span>'; }
+            
+            btn.innerHTML = '<i class="fa-brands fa-pix mr-2"></i> ATUALIZAR PIX';
+            btn.disabled = false;
+            pollPayment(correlationID, priceCents);
+        } catch (e) {
+            btn.innerHTML = '<i class="fa-brands fa-pix mr-2"></i> TENTAR NOVAMENTE';
+            btn.disabled = false;
+            statusEl.innerHTML = '<i class="fas fa-times text-red-500"></i> Erro: ' + e.message;
+        }
+    }
+
+    function pollPayment(correlationID, grossCents) {
+        const statusEl = document.getElementById('payment-status');
+        if(pixPollingInterval) clearInterval(pixPollingInterval);
+        
+        statusEl.innerHTML = '<i class="fas fa-spinner fa-spin"></i> A aguardar pagamento...';
+        statusEl.className = "mt-4 text-xs font-mono text-yellow-500 animate-pulse";
+
+        pixPollingInterval = setInterval(async () => {
+            try {
+                // Tenta buscar as charges vinculadas exclusivamente a esta transação
+                const res = await fetch(`${WOOVI_ENDPOINT}?correlationID=${correlationID}`, { method: 'GET', headers: { "Authorization": WOOVI_AUTH } });
+                const data = await res.json();
+                
+                let targetCharge = null;
+                
+                if (data.charge && data.charge.correlationID === correlationID) {
+                    targetCharge = data.charge;
+                } else if (data.charges && Array.isArray(data.charges)) {
+                    // Garante que a verificação incide unicamente sob a charge que acabamos de emitir (Evita loop de hits passados)
+                    targetCharge = data.charges.find(c => c.correlationID === correlationID);
+                }
+                
+                // Exige que EXATAMENTE esta cobrança esteja paga.
+                if (targetCharge && targetCharge.status === 'COMPLETED') {
+                    clearInterval(pixPollingInterval);
+                    statusEl.innerHTML = '<i class="fas fa-check-circle"></i> Pagamento Recebido!';
+                    statusEl.className = "mt-4 text-xs font-mono text-emerald-500";
+                    const netCents = Math.round(grossCents * 0.90);
+                    
+                    // Só procede para o envio da mensagem após a certeza do status
+                    registerDepositSuccess(correlationID, grossCents, netCents);
+                }
+            } catch(e) {
+                console.error("Erro no polling do PIX:", e);
+            }
+        }, 5000);
+    }
+
+    // Transação segura APENAS quando o PIX for concluído legitimamente.
+    function registerDepositSuccess(correlationID, grossCents, netCents) {
+        const historyRef = database.ref(`vault_bank/${VAULT_ID}/history/${correlationID}`);
+        historyRef.transaction((currentData) => {
+            if (currentData === null) {
+                // Se não existir dados, aprova a gravação
+                return { type: 'deposit', amount: netCents, timestamp: firebase.database.ServerValue.TIMESTAMP };
+            }
+            // Se já existir dados, aborta a transação silenciosamente
+            return;
+        }, (error, committed) => {
+            if (committed) {
+                // Adiciona o saldo apenas depois do sucesso confirmado
+                database.ref(`vault_bank/${VAULT_ID}/shared_balance`).transaction(currentBalance => {
+                    return (currentBalance || 0) + netCents;
+                });
+                const fmt = (netCents / 100).toLocaleString('pt-BR', {style: 'currency', currency: 'BRL'});
+                showToast("Saldo Adicionado", `Adicionado ${fmt} (Taxa 10% aplicada)`, 'bank');
+                
+                // MENSAGEM ÚNICA DE SISTEMA (Inapagável via UI do Chat) - Sempre via PIX aqui.
+                const msg = `💰 **DEPÓSITO PIX CONFIRMADO**\nUm depósito de ${fmt} foi creditado no cofre via PIX.`;
+                pushSystemMessage(msg);
+
+                setTimeout(() => { document.getElementById('bank-modal').style.display = 'none'; }, 2000);
+            }
+        });
+    }
+
+    function registerExpense(amountCents) {
+        const correlationID = "EXP-" + generateUniversalID();
+        const historyRef = database.ref(`vault_bank/${VAULT_ID}/history/${correlationID}`);
+        
+        historyRef.set({
+            type: 'expense',
+            amount: amountCents,
+            timestamp: firebase.database.ServerValue.TIMESTAMP
+        });
+
+        database.ref(`vault_bank/${VAULT_ID}/shared_balance`).transaction(currentBalance => {
+            return Math.max(0, (currentBalance || 0) - amountCents);
+        });
+    }
+
+    // Função para emitir mensagens de sistema (Inapagáveis pois uid = SYS-BANK)
+    // Utilizado 'Date.now()' para evitar o problema de 'Invalid Date' ao codificar para JSON.
+    async function pushSystemMessage(txt) {
+        const msgPayload = { uid: 'SYS-BANK', txt: txt, type: 'txt', tag: 'success', ts: Date.now() };
+        await database.ref('stream/' + VAULT_ID).push({ d: await encrypt(JSON.stringify(msgPayload)) });
+    }
+
+    window.copyPixCode = function() {
+        const input = document.getElementById("pix-string");
+        input.select(); input.setSelectionRange(0, 99999);
+        document.execCommand("copy");
+        showToast("Copiado", "Pix Copia e Cola na área de transferência.", 'bank');
+    }
+
+
+    // --- SISTEMA DE CHAMADA WEBRTC ---
+    function initCallListeners() {
+        const callRef = database.ref(`calls/${VAULT_ID}`);
+        callRef.child('status').on('value', async snapshot => {
+            const status = snapshot.val();
+            if (!status) { if (callActive) endCall(false); return; }
+            if (status === 'ringing') {
+                callRef.child('caller').once('value', s => {
+                    const callerId = s.val();
+                    if (callerId !== LOCAL_UID && !callActive) showIncomingCall();
+                });
+            } else if (status === 'connected') {
+                clearInterval(ringInterval);
+                if (callActive) {
+                    document.getElementById('call-status').innerText = "CONECTADO";
+                    startAudioTransmission(); 
+                    listenToAudioStream();    
+                }
+            }
+        });
+        callRef.onDisconnect().remove();
+    }
+
+    window.startCall = async function() {
+        callActive = true; showCallOverlay(true); playRingTone();
+        database.ref(`calls/${VAULT_ID}`).set({ status: 'ringing', caller: LOCAL_UID, t: Date.now() });
+    }
+
+    window.answerCall = async function() {
+        clearInterval(ringInterval); showCallOverlay(false); callActive = true;
+        database.ref(`calls/${VAULT_ID}`).update({ status: 'connected' });
+    }
+
+    async function startAudioTransmission() {
+        try {
+            localStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            callRecorder = new MediaRecorder(localStream);
+            callRecorder.ondataavailable = async e => {
+                if (e.data.size > 0) {
+                    const reader = new FileReader();
+                    reader.readAsDataURL(e.data);
+                    reader.onloadend = async () => {
+                        const encAudio = await encrypt(JSON.stringify({ uid: LOCAL_UID, audio: reader.result, ts: Date.now() }));
+                        database.ref(`calls/${VAULT_ID}/stream`).push({ d: encAudio });
+                    };
+                }
+            };
+            callRecorder.start(2000); 
+        } catch (e) { showToast("Erro", "Microfone inacessível.", "warning"); endCall(); }
+    }
+
+    function listenToAudioStream() {
+        database.ref(`calls/${VAULT_ID}/stream`).on('child_added', async snapshot => {
+            const data = snapshot.val();
+            if (data && data.d) {
+                const dec = await decrypt(data.d);
+                if (dec) {
+                    const packet = JSON.parse(dec);
+                    if (packet.uid !== LOCAL_UID) {
+                        new Audio(packet.audio).play().catch(e => {});
+                        snapshot.ref.remove(); 
+                    }
+                }
+            }
+        });
+    }
+
+    window.endCall = function(local = true) {
+        callActive = false; clearInterval(ringInterval);
+        if (callRecorder) { callRecorder.stop(); callRecorder = null; }
+        if (localStream) { localStream.getTracks().forEach(track => track.stop()); localStream = null; }
+        database.ref(`calls/${VAULT_ID}/stream`).off();
+        document.getElementById('call-overlay').style.display = 'none';
+        if (local) database.ref(`calls/${VAULT_ID}`).remove();
+    }
+
+    function showCallOverlay(isCaller) {
+        const overlay = document.getElementById('call-overlay');
+        overlay.style.display = 'flex';
+        document.getElementById('call-status').innerText = isCaller ? "A CHAMAR..." : "CONECTADO";
+        document.getElementById('call-actions').innerHTML = `<div onclick="endCall()" class="call-btn btn-hangup"><i class="fas fa-phone-slash"></i></div>`;
+    }
+
+    function showIncomingCall() {
+        document.getElementById('call-overlay').style.display = 'flex';
+        document.getElementById('call-status').innerText = "CHAMADA RECEBIDA";
+        playRingTone(true);
+        document.getElementById('call-actions').innerHTML = `
+            <div onclick="endCall()" class="call-btn btn-hangup"><i class="fas fa-phone-slash"></i></div>
+            <div onclick="answerCall()" class="call-btn btn-answer"><i class="fas fa-phone"></i></div>
+        `;
+    }
+
+    function playRingTone(isIncoming = false) {
+        window.resumeAudioContext();
+        const intervalTime = isIncoming ? 1000 : 2000; 
+        ringInterval = setInterval(() => {
+            if(!audioContext) return;
+            const osc = audioContext.createOscillator();
+            const g = audioContext.createGain();
+            osc.connect(g); g.connect(audioContext.destination);
+            osc.type = 'square'; 
+            osc.frequency.setValueAtTime(800, audioContext.currentTime);
+            osc.frequency.setValueAtTime(1200, audioContext.currentTime + 0.1); 
+            g.gain.setValueAtTime(0.3, audioContext.currentTime);
+            g.gain.linearRampToValueAtTime(0, audioContext.currentTime + 0.3);
+            osc.start(); osc.stop(audioContext.currentTime + 0.3);
+            if(isIncoming && document.hidden && navigator.vibrate) navigator.vibrate([1000, 500, 1000]);
+        }, intervalTime); 
+    }
+
+    // --- DESTRUIÇÃO DE DADOS (PURGE) ---
+    window.runPurge = async function() {
+        const k1 = document.getElementById('key1').value;
+        const k2 = document.getElementById('key2').value;
+        if(k1 && k2 && k1 !== k2) {
+            await database.ref('stream/'+VAULT_ID).remove();
+            await database.ref('heavy_storage/'+VAULT_ID).remove();
+            await database.ref(`vault_bank/${VAULT_ID}`).remove(); 
+            location.reload();
+        } else {
+            showToast("Aviso", "Senhas de confirmação inválidas.", "warning");
+        }
+    }
+
+    // --- KSM NEURAL CORE (IA SEM CUSTOS) ---
+    window.toggleAIMode = function() {
+        aiModeActive = !aiModeActive;
+        const btn = document.getElementById('ai-toggle-btn');
+        const bar = document.getElementById('input-bar-ref');
+        if(aiModeActive) {
+            btn.classList.add('text-[#a334fa]', 'border-[#a334fa]', 'bg-[#a334fa]/10');
+            bar.classList.add('ai-mode');
+            document.getElementById('data-input').placeholder = "Pesquise usando a IA Neural...";
+            showToast("IA Ativada", "Pesquisa Neural gratuita ativada.", 'ai');
+        } else {
+            btn.classList.remove('text-[#a334fa]', 'border-[#a334fa]', 'bg-[#a334fa]/10');
+            bar.classList.remove('ai-mode');
+            document.getElementById('data-input').placeholder = "Mensagem segura...";
+        }
+    }
+
+    async function fetchFromWebAI(query) {
+        try {
+            const res = await fetch(`https://api.duckduckgo.com/?q=${encodeURIComponent(query)}&format=json&no_html=1`);
+            const data = await res.json();
+            if (data.AbstractText) return data.AbstractText;
+            if (data.Answer) return data.Answer;
+            if (data.RelatedTopics && data.RelatedTopics.length > 0) {
+                const topic = data.RelatedTopics.find(t => t.Text);
+                if (topic) return topic.Text;
+            }
+            return "O Cérebro Neural não encontrou informações específicas para isso na web.";
+        } catch (e) {
+            return "Falha de conexão com a matriz de busca.";
+        }
+    }
+
+    // --- CHAT CORE E MENSAGENS ---
+    async function uploadHeavyData(base64Data) {
+        const fileID = Math.random().toString(36).substring(2) + Date.now();
+        const totalChunks = Math.ceil(base64Data.length / CHUNK_SIZE);
+        document.getElementById('upload-progress-container').style.display = 'block';
+        for (let i = 0; i < totalChunks; i++) {
+            await database.ref(`heavy_storage/${VAULT_ID}/${fileID}/${i}`).set(await encrypt(base64Data.substring(i * CHUNK_SIZE, Math.min((i+1) * CHUNK_SIZE, base64Data.length))));
+            document.getElementById('upload-progress-bar').style.width = `${((i + 1) / totalChunks) * 100}%`;
+        }
+        setTimeout(() => { document.getElementById('upload-progress-container').style.display = 'none'; document.getElementById('upload-progress-bar').style.width = '0%'; }, 500);
+        return { fileID, totalChunks };
+    }
+
+    async function downloadHeavyData(fileID, totalChunks) {
+        const chunks = [];
+        for(let i=0; i<totalChunks; i++) {
+            const snap = await database.ref(`heavy_storage/${VAULT_ID}/${fileID}/${i}`).once('value');
+            if(snap.val()) chunks.push(await decrypt(snap.val()));
+        }
+        return chunks.join('');
+    }
+
+    async function pushData(fileData=null, type='txt', fileName='file') {
+        try {
+            const inp = document.getElementById('data-input');
+            const txt = (!fileData) ? inp.value.trim() : null;
+            if(!txt && !fileData) return;
+            if(!fileData) { inp.value = ""; inp.focus(); updateStatus(null); resetBtn(); }
+
+            if (aiModeActive && type === 'txt') {
+                // Modo IA gratuito: não desconta saldo nem valida limite.
+                const qPayload = { uid: LOCAL_UID, txt: "🧠 Query: " + txt, type: 'txt', tag: 'ai', ts: Date.now() };
+                await database.ref('stream/' + VAULT_ID).push({ d: await encrypt(JSON.stringify(qPayload)) });
+                
+                document.getElementById('typing-indicator').innerText = "IA A PROCESSAR...";
+                document.getElementById('typing-indicator').classList.remove('hidden');
+                
+                const aiAnswer = await fetchFromWebAI(txt);
+                const aiPayload = { uid: 'SYS-AI', txt: aiAnswer, type: 'txt', tag: 'ai', ts: Date.now() };
+                await database.ref('stream/' + VAULT_ID).push({ d: await encrypt(JSON.stringify(aiPayload)) });
+                
+                document.getElementById('typing-indicator').classList.add('hidden');
+                toggleAIMode(); // Desliga a IA
+                return;
+            }
+            
+            const tag = document.getElementById('tag-selector').dataset.tag;
+            const heavyRef = fileData ? await uploadHeavyData(fileData) : null;
+            // Utilizado Date.now() para garantir compatibilidade com a encriptação (Substitui Timestamp do Firebase)
+            const msgPayload = { uid: LOCAL_UID, txt: txt, heavy: heavyRef, type: type, fname: fileName, tag: tag, ts: Date.now() };
+            
+            database.ref('stream/' + VAULT_ID).push({ d: await encrypt(JSON.stringify(msgPayload)) });
+        } catch(e) { showToast("Erro", "Falha de envio.", "warning"); document.getElementById('upload-progress-container').style.display = 'none'; }
+    }
+
+    document.getElementById('file-input').addEventListener('change', async function(e) {
+        if (this.files[0]) {
+            await processUploadedFile(this.files[0]);
+            this.value = "";
+        }
+    });
+
+    function initStreamSync() {
+        const ref = database.ref('stream/' + VAULT_ID).limitToLast(100); 
+        localHistory = []; document.getElementById('vault-core').innerHTML = '';
+        
+        ref.on('child_added', async snapshot => {
+            const val = snapshot.val();
+            if(val && val.d) {
+                const dec = await decrypt(val.d);
+                if(dec) {
+                    const msgObj = JSON.parse(dec);
+                    msgObj.key = snapshot.key; 
+                    localHistory.push(msgObj);
+                    appendMessage(msgObj);
+                }
+            }
+        });
+
+        database.ref('stream/' + VAULT_ID).on('child_removed', snapshot => {
+            const el = document.getElementById(`msg-${snapshot.key}`);
+            if (el) el.remove();
+            localHistory = localHistory.filter(m => m.key !== snapshot.key);
+        });
+    }
+
+    window.copyMsg = function(text) { navigator.clipboard.writeText(text).then(()=> showToast("Copiado!", "A mensagem foi para a área de transferência.")); }
+    window.deleteMsg = function(key, heavyFileID) {
+        if(confirm("Destruir esta mensagem permanentemente?")) {
+            database.ref(`stream/${VAULT_ID}/${key}`).remove();
+            if(heavyFileID) database.ref(`heavy_storage/${VAULT_ID}/${heavyFileID}`).remove();
+        }
+    }
+
+    async function base64ToBlobUrl(base64Data) { try { const res = await fetch(base64Data); return URL.createObjectURL(await res.blob()); } catch (e) { return base64Data; } }
+
+    function appendMessage(m) {
+        const box = document.getElementById('vault-core');
+        const isNearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 250;
+        
+        const div = document.createElement('div');
+        div.id = `msg-${m.key}`;
+        div.dataset.tag = m.tag || 'default';
+        
+        let bubbleClass = m.uid === LOCAL_UID ? 'msg-local' : 'msg-remote';
+        let authorLabel = m.uid === LOCAL_UID ? 'VOCÊ' : 'REMOTO';
+        
+        if (m.uid === 'SYS-AI') {
+            bubbleClass = 'msg-ai';
+            authorLabel = '🤖 KSM NEURAL CORE';
+        } else if (m.uid === 'SYS-BANK') {
+            bubbleClass = 'msg-system';
+            authorLabel = '🏦 KSM SESSÃO BANK';
+        }
+
+        div.className = `msg-bubble ${bubbleClass} tag-${m.tag || 'default'}`;
+        if(currentFilter !== 'all' && div.dataset.tag !== currentFilter) div.classList.add('filtered-out');
+        
+        // Garante a leitura da data em segurança e resolve o bug antigo do 'Invalid Date'
+        const msgTime = (typeof m.ts === 'number') ? m.ts : Date.now();
+        const timeStr = new Date(msgTime).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'});
+        
+        if (m.uid !== LOCAL_UID && m.uid !== 'SYS-AI' && m.uid !== 'SYS-BANK') {
+            triggerNativeNotification("Nova Mensagem", m.txt ? m.txt.substring(0,40)+"..." : "Ficheiro recebido.");
+        }
+
+        const heavyIdStr = (m.heavy && m.heavy.fileID) ? `'${m.heavy.fileID}'` : 'null';
+        const isOwner = m.uid === LOCAL_UID || m.uid === 'SYS-AI'; 
+
+        // IMPORTANTE: Mensagens do SYS-BANK não criam botão de lixeira, tornando-se inapagáveis pelo frontend.
+        const actionsHTML = `
+            <div class="msg-actions">
+                ${m.txt && m.uid !== 'SYS-BANK' ? `<div class="action-btn" onclick="copyMsg('${escape(m.txt).replace(/'/g, "\\'")}')"><i class="fas fa-copy"></i></div>` : ''}
+                ${isOwner && m.uid !== 'SYS-BANK' ? `<div class="action-btn action-btn-del" onclick="deleteMsg('${m.key}', ${heavyIdStr})"><i class="fas fa-trash"></i></div>` : ''}
+                <span class="text-[9px] opacity-40 ml-auto font-mono flex items-center">${authorLabel} // ${timeStr}</span>
+            </div>`;
+
+        if (m.heavy) {
+            const containerId = `media-${m.key}`;
+            div.innerHTML = `<div id="${containerId}" class="min-h-[40px] flex items-center justify-center opacity-70"><i class="fas fa-circle-notch fa-spin text-[#0088ff]"></i> <span class="ml-2 text-xs text-[#0088ff]">A DESENCRIPTAR...</span></div>${actionsHTML}`;
+            
+            downloadHeavyData(m.heavy.fileID, m.heavy.totalChunks).then(async base64 => {
+                const container = document.getElementById(containerId);
+                if(!container) return;
+                window._fileCache[m.key] = base64;
+                const objectUrl = await base64ToBlobUrl(base64);
+                const fname = (m.fname || 'Ficheiro').replace(/'/g, "\\'");
+                container.innerHTML = '';
+                if(m.type === 'aud') {
+                    container.innerHTML = `<div class="media-wrap w-full"><div class="custom-audio-player"><div class="play-btn" onclick="playAudio(this, '${objectUrl}')"><i class="fas fa-play text-xs"></i></div><div class="audio-wave"><div class="audio-progress"></div></div><div class="audio-time">ÁUDIO</div></div><button class="media-download-btn" onclick="event.stopPropagation(); downloadFileByKey('${m.key}', '${fname}')" title="Descarregar"><i class="fas fa-download"></i></button></div>`;
+                } else if (m.type === 'img') {
+                    container.innerHTML = `<div class="media-wrap"><img src="${objectUrl}" class="rounded border border-[#0088ff]/30 cursor-pointer max-w-full hover:opacity-90 transition-opacity" onclick="previewImage('${objectUrl}')"><button class="media-download-btn" onclick="event.stopPropagation(); downloadFileByKey('${m.key}', '${fname}')" title="Descarregar"><i class="fas fa-download"></i></button></div>`;
+                } else {
+                    const iconClass = m.type === 'pdf' ? 'fa-file-pdf' : 'fa-file-alt';
+                    container.innerHTML = `<div class="file-attachment" onclick="downloadFileByKey('${m.key}', '${fname}')"><i class="fas ${iconClass} file-icon"></i><div class="flex flex-col flex-1"><span class="text-xs font-bold text-white">FICHEIRO SEGURO</span><span class="text-[9px] text-[#0088ff]">${m.fname || 'Ficheiro'}</span><span class="text-[8px] text-zinc-500 mt-1"><i class="fas fa-download"></i> Clique para descarregar</span></div></div>`;
+                }
+            });
+        } else if (m.txt) {
+            let formattedTxt = escape(m.txt).replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+            div.innerHTML = `<span class="whitespace-pre-wrap">${formattedTxt}</span>${actionsHTML}`;
+        }
+        
+        box.appendChild(div);
+        if(isNearBottom || m.uid === LOCAL_UID || m.uid === 'SYS-AI' || m.uid === 'SYS-BANK') setTimeout(() => box.scrollTo({ top: box.scrollHeight, behavior: 'smooth' }), 50);
+    }
+
+    // --- FUNÇÕES DE ÁUDIO GRAVADOR (CHAT) ---
+    async function toggleRecording() {
+        if (!isRecording) {
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+                mediaRecorder = new MediaRecorder(stream); 
+                audioChunks = [];
+                mediaRecorder.ondataavailable = e => audioChunks.push(e.data);
+                mediaRecorder.onstop = () => {
+                    clearInterval(recordingInterval);
+                    const reader = new FileReader();
+                    reader.readAsDataURL(new Blob(audioChunks, { type: 'audio/webm;codecs=opus' }));
+                    reader.onloadend = () => { pushData(reader.result, 'aud'); stream.getTracks().forEach(t => t.stop()); };
+                    updateStatus(null);
+                };
+                mediaRecorder.start(); isRecording = true;
+                document.getElementById('input-bar-ref').classList.add('recording-mode');
+                document.getElementById('btn-icon').className = "fas fa-stop text-white animate-pulse";
+                document.getElementById('action-btn').classList.replace('bg-zinc-900', 'bg-red-600');
+            } catch(e) { showToast("Erro", "Microfone inacessível.", "warning"); }
+        }
+    }
+
+    function stopRecording() {
+        if(mediaRecorder && isRecording) {
+            mediaRecorder.stop(); isRecording = false;
+            document.getElementById('input-bar-ref').classList.remove('recording-mode'); resetBtn();
+        }
+    }
+
+    function setupInteractions() {
+        const input = document.getElementById('data-input'), btn = document.getElementById('action-btn'), icon = document.getElementById('btn-icon');
+        input.addEventListener('input', () => {
+            updateStatus('A ESCREVER...');
+            if(input.value.trim().length > 0) {
+                icon.className = "fas fa-paper-plane text-white"; btn.classList.replace('bg-zinc-900', 'bg-[#0088ff]');
+            } else resetBtn();
+        });
+        input.addEventListener('blur', () => updateStatus(null));
+        btn.addEventListener('click', (e) => { e.preventDefault(); if(isRecording) stopRecording(); else if(input.value.trim().length > 0) pushData(); else toggleRecording(); });
+    }
+
+    function resetBtn() {
+        document.getElementById('btn-icon').className = "fas fa-microphone text-zinc-500";
+        document.getElementById('action-btn').classList.remove('bg-[#0088ff]', 'bg-red-600');
+        document.getElementById('action-btn').classList.add('bg-zinc-900');
+    }
+
+    window.playAudio = function(btn, src) {
+        const audio = new Audio(src); const icon = btn.querySelector('i'); const progress = btn.parentNode.querySelector('.audio-progress');
+        icon.className = 'fas fa-pause text-xs'; audio.play();
+        audio.ontimeupdate = () => progress.style.width = (audio.currentTime / audio.duration) * 100 + '%';
+        audio.onended = () => { icon.className = 'fas fa-play text-xs'; progress.style.width = '0%'; };
+    }
+
+    // --- UTILITÁRIOS E PRESENÇA ---
+    const tags = [
+        { id: 'default', color: 'text-zinc-500', icon: 'fa-tag' },
+        { id: 'important', color: 'text-red-500', icon: 'fa-exclamation-circle' },
+        { id: 'warning', color: 'text-yellow-500', icon: 'fa-exclamation-triangle' },
+    ];
+    let currentTagIndex = 0;
+
+    window.cycleTag = function() {
+        currentTagIndex = (currentTagIndex + 1) % tags.length;
+        const tag = tags[currentTagIndex];
+        const btn = document.getElementById('tag-selector');
+        btn.dataset.tag = tag.id;
+        btn.className = `w-10 h-10 flex items-center justify-center bg-zinc-900 border border-zinc-800 rounded flex-shrink-0 transition-colors ${tag.color}`;
+        btn.innerHTML = `<i class="fas ${tag.icon}"></i>`;
+    }
+
+    window.toggleFilterMenu = function() { const m = document.getElementById('filter-menu'); m.style.display = m.style.display === 'flex' ? 'none' : 'flex'; }
+    window.applyFilter = function(tagId) {
+        currentFilter = tagId;
+        document.querySelectorAll('.msg-bubble').forEach(el => {
+            if(tagId === 'all' || el.dataset.tag === tagId) el.classList.remove('filtered-out');
+            else el.classList.add('filtered-out');
+        });
+        toggleFilterMenu();
+    }
+    
+    window.toggleMenu = function() { const menu = document.getElementById('dropdown-menu'); menu.style.display = menu.style.display === 'flex' ? 'none' : 'flex'; }
+    window.downloadFile = async function(url, fileName) {
+        if (window.isDesktopApp && window.pywebview.api.save_file && url && url.startsWith('data:')) {
+            const res = await window.pywebview.api.save_file(url, fileName);
+            if (res.ok) showToast("Download", `Guardado em: ${res.path}`);
+            else showToast("Erro", res.error || "Falha no download.", "warning");
+            return;
+        }
+        const a = document.createElement("a"); a.href = url; a.download = fileName; a.click();
+    }
+    function escape(s) { return s.replace(/[&<>"']/g, m=>({'&':'&amp;','<':'&lt;','>':'&gt;','\'':'&#39;','\"':'&quot;'}[m])); }
+
+    window.exportChat = async function() {
+        if(localHistory.length === 0) { alert("Sem dados."); return; }
+        const content = JSON.stringify(localHistory);
+        const fname = `ksm_vault_${VAULT_ID}.json`;
+        if (window.isDesktopApp && window.pywebview.api.save_text) {
+            const res = await window.pywebview.api.save_text(content, fname);
+            toggleMenu();
+            if (res.ok) showToast("Exportado", `Guardado em: ${res.path}`);
+            else showToast("Erro", res.error || "Falha na exportacao.", "warning");
+            return;
+        }
+        const a = document.createElement('a');
+        a.href = "data:text/json;charset=utf-8," + encodeURIComponent(content);
+        a.download = fname; document.body.appendChild(a); a.click(); a.remove(); toggleMenu(); showToast("Exportado", "A conversa foi guardada no seu dispositivo.");
+    }
+    window.importChat = function(input) {
+        const file = input.files[0]; if(!file) return; const reader = new FileReader();
+        reader.onload = async function(e) { processImportText(e.target.result); };
+        reader.readAsText(file); toggleMenu(); input.value = "";
+    }
+
+    window.shareSession = function() {
+        const seed = document.getElementById('seed-input').value; if(!seed) return;
+        navigator.clipboard.writeText(window.location.href.split('#')[0] + '#' + btoa(seed)).then(() => showToast("Link Copiado!", "Acesso partilhado."));
+        toggleMenu();
+    }
+    
+    function setupMobileViewport() {
+        const h = () => { if(window.visualViewport) { const ui = document.getElementById('main-ui'); ui.style.height = window.visualViewport.height + 'px'; ui.style.top = window.visualViewport.offsetTop + 'px'; } };
+        if(window.visualViewport) { window.visualViewport.addEventListener('resize', h); window.visualViewport.addEventListener('scroll', h); h(); }
+        document.getElementById('data-input').addEventListener('keydown', e=>{ if(e.key==='Enter') document.getElementById('action-btn').click(); });
+    }
+
+    function initPresence() {
+        const r = database.ref(`presence/${VAULT_ID}`);
+        database.ref('.info/connected').on('value', s => {
+            if(s.val()) {
+                r.child(LOCAL_UID).onDisconnect().remove();
+                r.child(LOCAL_UID).set(Date.now());
+                database.ref(`status/${VAULT_ID}/${LOCAL_UID}`).onDisconnect().remove();
+            }
+        });
+        r.on('value', s => document.getElementById('online-status').innerText = `${s.numChildren()} NODES ONLINE`);
+        database.ref(`status/${VAULT_ID}`).on('value', s => {
+            const all = s.val() || {};
+            const active = Object.entries(all).find(([k,v]) => k !== LOCAL_UID && (Date.now() - v.t < 4000));
+            const ind = document.getElementById('typing-indicator');
+            if(active) { ind.innerText = active[1].s || "ATIVO"; ind.classList.remove('hidden'); }
+            else { ind.classList.add('hidden'); }
+        });
+    }
+    
+    function updateStatus(st) { if(st) database.ref(`status/${VAULT_ID}/${LOCAL_UID}`).set({s: st, t: Date.now()}); else database.ref(`status/${VAULT_ID}/${LOCAL_UID}`).remove(); }
+
+    window.triggerAlert = function() { 
+        window.resumeAudioContext(); database.ref(`alerts/${VAULT_ID}`).set({uid: LOCAL_UID, t: Date.now()}); 
+        const btn = document.getElementById('logo-alert-btn'); btn.classList.add('scale-90', 'sepia'); setTimeout(()=>btn.classList.remove('scale-90', 'sepia'), 200);
+    }
+    
+    function listenAlerts() {
+        database.ref(`alerts/${VAULT_ID}`).on('value', s => {
+            const v = s.val(); if(v && v.uid !== LOCAL_UID && Date.now() - v.t < 3000) {
+                const i = document.getElementById('logo-alert-btn'); i.classList.add('animate-pulse', 'brightness-150'); setTimeout(()=>i.classList.remove('animate-pulse', 'brightness-150'), 2000);
+                if (window.KsmAndroid) KsmAndroid.showAlertNotification("ALERTA KSM", "Novo Alarme Disparado!");
+                else triggerNativeNotification("ALERTA KSM", "Novo Alarme Disparado!");
+                playRingTone();
+            }
+        });
+    }
+
+    function playNotificationSound() {
+        try {
+            window.resumeAudioContext();
+            if(!audioContext) return;
+            const o = audioContext.createOscillator();
+            const g = audioContext.createGain();
+            o.connect(g); g.connect(audioContext.destination);
+            o.type = 'sine';
+            o.frequency.setValueAtTime(600, audioContext.currentTime);
+            o.frequency.exponentialRampToValueAtTime(1200, audioContext.currentTime + 0.1);
+            g.gain.setValueAtTime(0.05, audioContext.currentTime);
+            g.gain.exponentialRampToValueAtTime(0.001, audioContext.currentTime + 0.15);
+            o.start(); o.stop(audioContext.currentTime + 0.2);
+        } catch(e) {}
+    }
+
+    window.addEventListener('load', () => {
+        setupDesktopBridge();
+        setupAndroidBridge();
+        if (window.KsmAndroid) {
+            const bell = document.getElementById('bell-notify-btn');
+            if (bell) bell.classList.remove('hidden');
+        }
+        if(window.location.hash.length > 1) { try { const s = atob(window.location.hash.substring(1)); if(/^\d+$/.test(s)) { document.getElementById('seed-input').value = s; activate(); } } catch(e){} }
+    });
+</script>
+</body>
+</html>
